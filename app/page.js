@@ -8,27 +8,33 @@ import SettleUp from "@/components/SettleUp";
 
 export default function Home() {
   const [expenses, setExpenses] = useState([]);
+  const [settlements, setSettlements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [tab, setTab] = useState("expenses");
 
-  async function loadExpenses() {
+  async function loadAll() {
     setLoading(true);
     setLoadError("");
     try {
-      const res = await fetch("/api/expenses");
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Could not load expenses.");
-      setExpenses(json);
+      const [expRes, setRes] = await Promise.all([
+        fetch("/api/expenses"),
+        fetch("/api/settlements"),
+      ]);
+      const [expJson, setJson] = await Promise.all([expRes.json(), setRes.json()]);
+      if (!expRes.ok) throw new Error(expJson.error || "Could not load expenses.");
+      if (!setRes.ok) throw new Error(setJson.error || "Could not load payments.");
+      setExpenses(expJson);
+      setSettlements(setJson);
     } catch (err) {
-      setLoadError(err.message || "Could not load expenses.");
+      setLoadError(err.message || "Could not load data.");
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    loadExpenses();
+    loadAll();
   }, []);
 
   async function handleAdd(data) {
@@ -58,6 +64,33 @@ export default function Home() {
     }
   }
 
+  async function handleRecordPayment(data) {
+    try {
+      const res = await fetch("/api/settlements", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      const json = await res.json();
+      if (!res.ok) return { error: json.error || "Something went wrong." };
+      setSettlements((prev) => [json, ...prev]);
+      return {};
+    } catch {
+      return { error: "Network error — check your connection and try again." };
+    }
+  }
+
+  async function handleDeletePayment(id) {
+    const previous = settlements;
+    setSettlements((prev) => prev.filter((s) => s.id !== id));
+    try {
+      const res = await fetch(`/api/settlements/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("delete failed");
+    } catch {
+      setSettlements(previous); // roll back on failure
+    }
+  }
+
   return (
     <div className="min-h-dvh">
       <Header />
@@ -84,7 +117,7 @@ export default function Home() {
           <div className="ticket-card flex flex-col items-start gap-2 p-4">
             <p className="text-sm text-coral">{loadError}</p>
             <button
-              onClick={loadExpenses}
+              onClick={loadAll}
               className="text-sm font-medium text-teal underline underline-offset-2"
             >
               Retry
@@ -107,7 +140,12 @@ export default function Home() {
           (loading ? (
             <p className="py-6 text-center text-sm text-ink/40">Loading…</p>
           ) : (
-            <SettleUp expenses={expenses} />
+            <SettleUp
+              expenses={expenses}
+              settlements={settlements}
+              onRecordPayment={handleRecordPayment}
+              onDeletePayment={handleDeletePayment}
+            />
           ))}
       </main>
     </div>
